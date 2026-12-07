@@ -2,6 +2,7 @@ import { GeneratorConfig, GeneratedGame } from './types';
 import { collectUniquePatterns, getRowPattern, getColPattern } from './columns';
 import { buildExactGroupExclusionKeySets, shouldExcludeByExactGroupWithKeySets } from './exactGroupExclusions';
 import { buildCombinedPatternExclusionKeySet, toCombinedPatternKey } from './combinedPatternExclusions';
+import { buildPositionPatternMatcher, PositionPatternMatcherGroup, shouldExcludeByPositionPattern } from './positionPatternExclusions';
 
 export class ChunkedGenerator {
     private colPatterns: number[][][];
@@ -21,6 +22,7 @@ export class ChunkedGenerator {
     private rowPatternMode: 'exclude' | 'include';
     private exactGroupExclusionKeys: ReturnType<typeof buildExactGroupExclusionKeySets>;
     private combinedPatternExclusionKeys: Set<string>;
+    private positionPatternMatcher: PositionPatternMatcherGroup[];
 
     // Search stack: { colIdx, currentSet, currentSum, nextPatternIdx }
     private stack: { colIdx: number, currentSet: number[], currentSum: number, nextPatternIdx: number }[] = [];
@@ -41,6 +43,7 @@ export class ChunkedGenerator {
         this.includedColPatterns = new Set(includeList.filter(p => p.type === 'column').map(p => p.pattern.join(',')));
         this.exactGroupExclusionKeys = buildExactGroupExclusionKeySets(config.exactGroupExclusions);
         this.combinedPatternExclusionKeys = buildCombinedPatternExclusionKeySet(config.combinedPatternExclusions);
+        this.positionPatternMatcher = buildPositionPatternMatcher(config.positionPatternExclusions);
 
         this.colPatterns = [];
         for (let col = 1; col <= 5; col++) {
@@ -115,6 +118,9 @@ export class ChunkedGenerator {
                             let allowed = !shouldExcludeByExactGroupWithKeySets(gameResult, this.exactGroupExclusionKeys, exactGroupCategoryKeyCache);
                             if (allowed && this.combinedPatternExclusionKeys.size > 0) {
                                 allowed = !this.combinedPatternExclusionKeys.has(toCombinedPatternKey(rowPattern, colPattern));
+                            }
+                            if (allowed && this.positionPatternMatcher.length > 0) {
+                                allowed = !shouldExcludeByPositionPattern(gameResult, this.positionPatternMatcher);
                             }
                             // Column Pattern Mode
                             if (this.colPatternMode === 'include') {

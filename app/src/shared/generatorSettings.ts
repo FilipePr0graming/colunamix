@@ -1,4 +1,4 @@
-import { CombinedPatternExclusion, ExactGroupExclusions, GeneratorConfig, HistoryRangeConfig } from './types';
+import { CombinedPatternExclusion, ExactGroupExclusions, GeneratorConfig, HistoryRangeConfig, PositionPatternExclusion } from './types';
 import { createDefaultExactGroupExclusions } from './exactGroupExclusions';
 
 export const GENERATOR_SETTINGS_STORAGE_KEY = 'colunamix_generator_settings';
@@ -10,6 +10,9 @@ export interface PersistedGeneratorSettings extends Partial<Omit<GeneratorConfig
     combinedPatternExclusions?: CombinedPatternExclusion[];
     exactGroupHistoryCounts?: Record<string, number>;
     combinedPatternHistoryCount?: number;
+    positionPatternHistoryCount?: number;
+    positionPatternRowMask?: boolean[];
+    positionPatternColumnMask?: boolean[];
     patternPanelEnabled?: boolean;
     noRepeat?: boolean;
 }
@@ -44,6 +47,7 @@ export function createSafeBoxConfigClearSnapshot<T extends {
     patternIncludes?: unknown[];
     patternExclusions?: unknown[];
     combinedPatternExclusions?: CombinedPatternExclusion[];
+    positionPatternExclusions?: PositionPatternExclusion[];
     exactGroupExclusions?: ExactGroupExclusions;
     exactGroupHistoryCounts?: Record<string, number>;
 }>(state: T): T {
@@ -54,6 +58,7 @@ export function createSafeBoxConfigClearSnapshot<T extends {
         patternIncludes: [],
         patternExclusions: [],
         combinedPatternExclusions: [],
+        positionPatternExclusions: [],
         exactGroupExclusions: createDefaultExactGroupExclusions(),
         exactGroupHistoryCounts: state.exactGroupHistoryCounts || {},
     };

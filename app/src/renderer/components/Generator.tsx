@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { GeneratorConfig, GeneratedGame, DbStatus, LicenseStatus, CombinationPreview, Exclusion, PatternExclusion, ExactGroupCategory, ExactGroupExclusions, PatternStatsKind, PatternStatsRow, CombinedPatternExclusion } from '../../shared/types';
+import { GeneratorConfig, GeneratedGame, DbStatus, LicenseStatus, CombinationPreview, Exclusion, PatternExclusion, ExactGroupCategory, ExactGroupExclusions, PatternStatsKind, PatternStatsRow, CombinedPatternExclusion, PositionPatternExclusion } from '../../shared/types';
 import { parseNumbers, validatePattern, getColPatternArray, getRowPatternArray } from '../../shared/columns';
 import { applyBulkPatternRuleAction, applyPatternRuleAction, PatternRuleAction } from '../../shared/patternRules';
 import { filterPatternStatsRows, hasActivePatternPositions, parseOccurrenceLimit, PATTERN_POSITION_COUNT, type PatternStatsSort } from '../../shared/patternStats';
@@ -22,6 +22,15 @@ import {
     parseCombinedPatternInput,
     toCombinedPatternKey,
 } from '../../shared/combinedPatternExclusions';
+import {
+    collectPositionPatternExclusionsFromPatterns,
+    createEmptyPositionMask,
+    formatPositionPattern,
+    hasActivePositions,
+    normalizePositionMask,
+    normalizePositionPatternExclusions,
+    toPositionPatternKey,
+} from '../../shared/positionPatternExclusions';
 import GridPicker from './GridPicker';
 import LotofacilGrid from './LotofacilGrid';
 import PatternLagTooltip from './PatternLagTooltip';
@@ -483,6 +492,11 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
     const [combinedColumnPatternInput, setCombinedColumnPatternInput] = useState('');
     const [combinedPatternError, setCombinedPatternError] = useState('');
     const [combinedPatternHistoryCount, setCombinedPatternHistoryCount] = useState(10);
+    const [positionPatternExclusions, setPositionPatternExclusions] = useState<PositionPatternExclusion[]>([]);
+    const [positionPatternRowMask, setPositionPatternRowMask] = useState<boolean[]>(() => createEmptyPositionMask());
+    const [positionPatternColumnMask, setPositionPatternColumnMask] = useState<boolean[]>(() => createEmptyPositionMask());
+    const [positionPatternHistoryCount, setPositionPatternHistoryCount] = useState(100);
+    const [positionPatternError, setPositionPatternError] = useState('');
     const [exactGroupExclusions, setExactGroupExclusions] = useState<ExactGroupExclusions>(() => createDefaultExactGroupExclusions());
     const [exactGroupInputs, setExactGroupInputs] = useState<Record<ExactGroupCategory, string>>(() => createExactGroupTextState());
     const [exactGroupErrors, setExactGroupErrors] = useState<Record<ExactGroupCategory, string>>(() => createExactGroupTextState());
@@ -661,6 +675,10 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
                 if (config.patternIncludes) setPatternIncludes(config.patternIncludes);
                 if (config.combinedPatternExclusions) setCombinedPatternExclusions(normalizeCombinedPatternExclusions(config.combinedPatternExclusions));
                 if (typeof config.combinedPatternHistoryCount === 'number') setCombinedPatternHistoryCount(Math.max(1, Math.trunc(config.combinedPatternHistoryCount || 1)));
+                if (config.positionPatternExclusions) setPositionPatternExclusions(normalizePositionPatternExclusions(config.positionPatternExclusions));
+                if (typeof config.positionPatternHistoryCount === 'number') setPositionPatternHistoryCount(Math.max(1, Math.trunc(config.positionPatternHistoryCount || 1)));
+                if (config.positionPatternRowMask) setPositionPatternRowMask(normalizePositionMask(config.positionPatternRowMask));
+                if (config.positionPatternColumnMask) setPositionPatternColumnMask(normalizePositionMask(config.positionPatternColumnMask));
                 if (config.exactGroupExclusions) {
                     setExactGroupExclusions(normalizeExactGroupExclusions(config.exactGroupExclusions));
                 }
@@ -682,10 +700,11 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
         const settings = {
             mode, lastN, rangeStart, rangeEnd, K, maxJogos,
             fixas, fixasModo, exclusions, patternExclusions, patternIncludes, exactGroupExclusions, noRepeat,
-            combinedPatternExclusions, combinedPatternHistoryCount, colPatternMode, rowPatternMode, exactGroupHistoryCounts, patternPanelEnabled
+            combinedPatternExclusions, combinedPatternHistoryCount, colPatternMode, rowPatternMode, exactGroupHistoryCounts, patternPanelEnabled,
+            positionPatternExclusions, positionPatternHistoryCount, positionPatternRowMask, positionPatternColumnMask
         };
         localStorage.setItem(GENERATOR_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-    }, [settingsHydrated, mode, lastN, rangeStart, rangeEnd, K, maxJogos, fixas, fixasModo, exclusions, patternExclusions, patternIncludes, combinedPatternExclusions, combinedPatternHistoryCount, exactGroupExclusions, noRepeat, colPatternMode, rowPatternMode, exactGroupHistoryCounts, patternPanelEnabled]);
+    }, [settingsHydrated, mode, lastN, rangeStart, rangeEnd, K, maxJogos, fixas, fixasModo, exclusions, patternExclusions, patternIncludes, combinedPatternExclusions, combinedPatternHistoryCount, exactGroupExclusions, noRepeat, colPatternMode, rowPatternMode, exactGroupHistoryCounts, patternPanelEnabled, positionPatternExclusions, positionPatternHistoryCount, positionPatternRowMask, positionPatternColumnMask]);
 
     const buildGeneratorConfig = useCallback((maxJogosOverride?: number): GeneratorConfig => ({
         mode,
@@ -700,11 +719,12 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
         patternExclusions,
         patternIncludes,
         combinedPatternExclusions,
+        positionPatternExclusions,
         exactGroupExclusions,
         colPatternMode,
         rowPatternMode,
         noRepeatDrawn: noRepeat,
-    }), [mode, lastN, rangeStart, rangeEnd, K, maxJogos, fixas, fixasModo, exclusions, patternExclusions, patternIncludes, combinedPatternExclusions, exactGroupExclusions, colPatternMode, rowPatternMode, noRepeat]);
+    }), [mode, lastN, rangeStart, rangeEnd, K, maxJogos, fixas, fixasModo, exclusions, patternExclusions, patternIncludes, combinedPatternExclusions, positionPatternExclusions, exactGroupExclusions, colPatternMode, rowPatternMode, noRepeat]);
 
     useEffect(() => {
         if (noData) {
@@ -735,7 +755,7 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
         setGeneratedTotalCount(0);
         setSelectedGame(null);
         setResultsScrollTop(0);
-    }, [mode, lastN, rangeStart, rangeEnd, K, maxJogos, fixas, fixasModo, exclusions, patternExclusions, patternIncludes, combinedPatternExclusions, exactGroupExclusions, colPatternMode, rowPatternMode, noRepeat]);
+    }, [mode, lastN, rangeStart, rangeEnd, K, maxJogos, fixas, fixasModo, exclusions, patternExclusions, patternIncludes, combinedPatternExclusions, positionPatternExclusions, exactGroupExclusions, colPatternMode, rowPatternMode, noRepeat]);
 
     const handleGenerate = async () => {
         if (noData) { setError('Importe concursos primeiro na aba "Importar CSV".'); return; }
@@ -828,7 +848,8 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
         const settings = {
             mode, lastN, rangeStart, rangeEnd, K, maxJogos,
             fixas, fixasModo, exclusions, patternExclusions, patternIncludes, combinedPatternExclusions, exactGroupExclusions, noRepeat,
-            combinedPatternHistoryCount, colPatternMode, rowPatternMode, exactGroupHistoryCounts, patternPanelEnabled
+            combinedPatternHistoryCount, colPatternMode, rowPatternMode, exactGroupHistoryCounts, patternPanelEnabled,
+            positionPatternExclusions, positionPatternHistoryCount, positionPatternRowMask, positionPatternColumnMask
         };
         const success = await window.electronAPI.generatorExportConfig(settings);
         if (success) {
@@ -857,6 +878,10 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
                 if (config.patternIncludes) setPatternIncludes(config.patternIncludes);
                 setCombinedPatternExclusions(normalizeCombinedPatternExclusions(config.combinedPatternExclusions));
                 if (typeof config.combinedPatternHistoryCount === 'number') setCombinedPatternHistoryCount(Math.max(1, Math.trunc(config.combinedPatternHistoryCount || 1)));
+                setPositionPatternExclusions(normalizePositionPatternExclusions(config.positionPatternExclusions));
+                if (typeof config.positionPatternHistoryCount === 'number') setPositionPatternHistoryCount(Math.max(1, Math.trunc(config.positionPatternHistoryCount || 1)));
+                setPositionPatternRowMask(normalizePositionMask(config.positionPatternRowMask));
+                setPositionPatternColumnMask(normalizePositionMask(config.positionPatternColumnMask));
                 setExactGroupExclusions(normalizeExactGroupExclusions(config.exactGroupExclusions));
                 if (config.exactGroupHistoryCounts) {
                     setExactGroupHistoryCounts({ ...createExactGroupHistoryCountState(), ...config.exactGroupHistoryCounts });
@@ -1171,6 +1196,73 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
         }
     };
 
+    const togglePositionPatternMask = (kind: 'row' | 'column', index: number) => {
+        const setter = kind === 'row' ? setPositionPatternRowMask : setPositionPatternColumnMask;
+        setter(prev => prev.map((value, i) => (i === index ? !value : value)));
+        if (positionPatternError) setPositionPatternError('');
+    };
+
+    const removePositionPatternExclusion = (id: string) => {
+        setPositionPatternExclusions(prev => prev.filter(item => item.id !== id));
+    };
+
+    const clearPositionPatternExclusions = () => {
+        if (positionPatternExclusions.length === 0) return;
+        if (confirm('Remover todas as exclusões por posição?')) {
+            setPositionPatternExclusions([]);
+            setPositionPatternError('');
+        }
+    };
+
+    const applyPositionPatternHistory = async () => {
+        if (noData) {
+            setError('Importe concursos primeiro na aba "Dados".');
+            return;
+        }
+        if (!hasActivePositions(positionPatternRowMask) && !hasActivePositions(positionPatternColumnMask)) {
+            setPositionPatternError('Marque pelo menos uma posição de Linha (L1–L5) ou Coluna (C1–C5).');
+            return;
+        }
+
+        const count = Math.max(1, Math.trunc(positionPatternHistoryCount || 1));
+        setHistoryLoading(true);
+        setError('');
+
+        try {
+            const range = { mode, lastN: count, rangeStart, rangeEnd };
+            const pulled = await window.electronAPI.generatorApplyCombinedPatternHistory(count, range);
+            const collected = collectPositionPatternExclusionsFromPatterns(pulled.combinations || [], positionPatternRowMask, positionPatternColumnMask);
+            const existing = new Set(positionPatternExclusions.map(item => toPositionPatternKey(item.rowValues, item.columnValues)));
+            const toAdd = collected.filter(item => {
+                const key = toPositionPatternKey(item.rowValues, item.columnValues);
+                if (existing.has(key)) return false;
+                existing.add(key);
+                return true;
+            });
+
+            if (toAdd.length > 0) {
+                setPositionPatternExclusions(prev => [...prev, ...toAdd]);
+            }
+            setPositionPatternError('');
+
+            const drawsLabel = `${pulled.drawsUsed.toLocaleString('pt-BR')} concurso${pulled.drawsUsed !== 1 ? 's' : ''}`;
+            const limitMessage = pulled.drawsUsed < pulled.requested
+                ? ` A solicitação foi limitada aos ${pulled.drawsUsed.toLocaleString('pt-BR')} concursos disponíveis.`
+                : '';
+            setNotice({
+                tone: toAdd.length > 0 ? 'success' : 'info',
+                title: 'Exclusão por posição aplicada',
+                message: toAdd.length > 0
+                    ? `${toAdd.length} padrão(ões) por posição adicionados a partir de ${drawsLabel}.${limitMessage}`
+                    : `Nenhum padrão novo por posição foi encontrado em ${drawsLabel}.${limitMessage}`,
+            });
+        } catch (e: any) {
+            setError(e?.message || 'Erro ao puxar padrões por posição.');
+        } finally {
+            setHistoryLoading(false);
+        }
+    };
+
     const handleApplyHistory = async () => {
         if (noData) {
             setError('Importe concursos primeiro na aba "Dados".');
@@ -1307,6 +1399,8 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
         setCombinedRowPatternInput('');
         setCombinedColumnPatternInput('');
         setCombinedPatternError('');
+        setPositionPatternExclusions([]);
+        setPositionPatternError('');
         setExactGroupExclusions(createDefaultExactGroupExclusions());
         setExactGroupInputs(createExactGroupTextState());
         setExactGroupErrors(createExactGroupTextState());
@@ -2039,6 +2133,145 @@ export default function Generator({ dbStatus, licenseStatus }: Props) {
                                                 </button>
                                             </div>
                                         ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                {/* 07. Exclusão por Posição (Linha e Coluna) */}
+                <section className="animate-fade-in border-t border-white/5 pt-6" data-testid="position-pattern-exclusion">
+                    <div className="section-header">
+                        <div className="flex items-center gap-3">
+                            <h3 className="section-title">07. Exclusão por Posição</h3>
+                            {positionPatternExclusions.length > 0 && (
+                                <span data-testid="position-pattern-count" className="px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-[9px] text-red-400 font-black tabular-nums">
+                                    {positionPatternExclusions.length}
+                                </span>
+                            )}
+                        </div>
+                        {positionPatternExclusions.length > 0 && (
+                            <button
+                                onClick={clearPositionPatternExclusions}
+                                data-testid="position-pattern-clear"
+                                className="text-[9px] text-gray-500 hover:text-red-500 font-bold uppercase tracking-widest transition-colors"
+                            >
+                                Limpar
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-6">
+                        <div className="col-span-12 lg:col-span-5 space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {([
+                                    { kind: 'row' as const, title: 'Linha', prefix: 'L', mask: positionPatternRowMask },
+                                    { kind: 'column' as const, title: 'Coluna', prefix: 'C', mask: positionPatternColumnMask },
+                                ]).map(block => (
+                                    <div key={block.kind} className="space-y-2">
+                                        <h4 className="text-[11px] text-brand-400 font-bold italic">{block.title}</h4>
+                                        <div className="rounded-lg bg-black/30 border border-white/5 p-2 space-y-1.5">
+                                            <span className="block text-[8px] text-gray-500 font-black uppercase tracking-[0.1em]">Busca por posição</span>
+                                            <div className="flex gap-1.5">
+                                                {block.mask.map((active, index) => (
+                                                    <button
+                                                        key={index}
+                                                        type="button"
+                                                        onClick={() => togglePositionPatternMask(block.kind, index)}
+                                                        aria-pressed={active}
+                                                        aria-label={`${block.title} posição ${index + 1}`}
+                                                        data-testid={`position-pattern-toggle-${block.kind}-${index + 1}`}
+                                                        className={`flex-1 h-8 rounded-md border text-[10px] font-black transition-all ${active
+                                                            ? 'bg-brand-500 border-brand-400 text-white shadow-[0_0_10px_rgba(59,130,246,0.35)]'
+                                                            : 'bg-black/40 border-white/10 text-gray-500 hover:border-brand-500/40 hover:text-gray-300'}`}
+                                                    >
+                                                        {block.prefix}{index + 1}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="glass-card !bg-brand-500/5 border-dashed border-brand-500/20 p-4 space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <h4 className="text-[10px] text-brand-400 font-bold uppercase tracking-widest">Recorte Histórico</h4>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            value={positionPatternHistoryCount}
+                                            onChange={event => setPositionPatternHistoryCount(Math.max(1, Math.trunc(Number(event.target.value) || 1)))}
+                                            data-testid="position-pattern-history-count"
+                                            className="w-16 bg-black/40 border border-white/10 rounded px-1.5 py-0.5 text-[10px] font-bold text-brand-300 outline-none"
+                                        />
+                                        <span className="text-[9px] text-gray-600 font-bold uppercase">CONC.</span>
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={applyPositionPatternHistory}
+                                    disabled={historyLoading || noData}
+                                    data-testid="position-pattern-history-apply"
+                                    className="w-full py-2 bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/30 rounded text-[10px] text-brand-300 font-black uppercase transition-all disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    {historyLoading ? 'Puxando...' : 'Puxar Combinações'}
+                                </button>
+                                <p className="text-[9px] text-gray-500 leading-relaxed">
+                                    Marque de 0 a 5 posições em Linha e/ou Coluna. Os padrões dessas posições nos concursos do recorte serão excluídos. Linha e Coluna marcadas juntas formam um único padrão.
+                                </p>
+                                {positionPatternError && (
+                                    <p data-testid="position-pattern-error" className="text-[10px] text-red-500 font-bold animate-fade-in">
+                                        {positionPatternError}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="col-span-12 lg:col-span-7">
+                            <div className="glass-card !bg-black/20 border-dashed border-white/5 min-h-[160px] max-h-[260px] overflow-y-auto p-3 custom-scrollbar">
+                                {positionPatternExclusions.length === 0 ? (
+                                    <div className="h-full flex flex-col items-center justify-center opacity-25 py-8">
+                                        <p className="text-[10px] font-bold uppercase tracking-widest text-center">Nenhuma exclusão por posição cadastrada</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {positionPatternExclusions.map(item => {
+                                            const hasRow = item.rowValues.some(value => value !== null);
+                                            const hasColumn = item.columnValues.some(value => value !== null);
+                                            return (
+                                                <div
+                                                    key={item.id}
+                                                    data-testid="position-pattern-item"
+                                                    data-position-key={toPositionPatternKey(item.rowValues, item.columnValues)}
+                                                    className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/5 group hover:border-red-500/30 transition-all hover:bg-white/[0.05]"
+                                                >
+                                                    <div className="min-w-0 flex flex-col gap-1">
+                                                        {hasRow && (
+                                                            <>
+                                                                <span className="text-[8px] text-gray-500 font-black uppercase tracking-[0.1em]">LINHA</span>
+                                                                <span className="font-mono text-[12px] font-extrabold text-brand-300">{formatPositionPattern(item.rowValues)}</span>
+                                                            </>
+                                                        )}
+                                                        {hasColumn && (
+                                                            <>
+                                                                <span className="text-[8px] text-gray-500 font-black uppercase tracking-[0.1em]">COLUNA</span>
+                                                                <span className="font-mono text-[12px] font-extrabold text-brand-300">{formatPositionPattern(item.columnValues)}</span>
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                    <button
+                                                        onClick={() => removePositionPatternExclusion(item.id)}
+                                                        aria-label={`Remover exclusão por posição ${toPositionPatternKey(item.rowValues, item.columnValues)}`}
+                                                        data-testid="position-pattern-remove"
+                                                        className="w-7 h-7 flex items-center justify-center text-gray-600 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all opacity-0 group-hover:opacity-100 font-black text-lg"
+                                                    >
+                                                        ×
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </div>

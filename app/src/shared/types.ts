@@ -39,6 +39,13 @@ export interface CombinedPatternExclusion {
     columnPattern: number[];
 }
 
+/** Exclusão por posição: null = posição não marcada (ignorada). */
+export interface PositionPatternExclusion {
+    id: string;
+    rowValues: (number | null)[];
+    columnValues: (number | null)[];
+}
+
 export type ExactGroupCategory = 'borderOdd' | 'borderEven' | 'coreOdd' | 'coreEven' | 'borderGeneral' | 'middleGeneral' | 'prime' | 'fibonacci' | 'oddNumbers' | 'evenNumbers';
 
 export interface ExactGroupExclusions {
@@ -67,6 +74,7 @@ export interface GeneratorConfig {
     patternExclusions: PatternExclusion[];
     patternIncludes?: PatternExclusion[];
     combinedPatternExclusions?: CombinedPatternExclusion[];
+    positionPatternExclusions?: PositionPatternExclusion[];
     exactGroupExclusions?: ExactGroupExclusions;
     colPatternMode?: 'exclude' | 'include';
     rowPatternMode?: 'exclude' | 'include';
